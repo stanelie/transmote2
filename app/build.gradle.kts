@@ -17,8 +17,8 @@ android {
         applicationId = "com.stanelie.transmote2"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.10"
+        versionCode = 10
+        versionName = "1.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
