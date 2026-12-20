@@ -27,7 +27,6 @@ fun SettingsScreen(navController: NavController, settingsViewModel: SettingsView
     val rssFeedUrl by settingsViewModel.rssFeedUrl.collectAsState()
     val webDownloadUrl by settingsViewModel.webDownloadUrl.collectAsState()
     val rssPollingIntervalHours by settingsViewModel.rssPollingIntervalHours.collectAsState()
-    val pushServerUrl by settingsViewModel.pushServerUrl.collectAsState()
 
     Scaffold(
         topBar = {
@@ -137,31 +136,18 @@ fun SettingsScreen(navController: NavController, settingsViewModel: SettingsView
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(autoCorrect = false)
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = rssPollingIntervalHours,
-                    onValueChange = { settingsViewModel.updateRssPollingIntervalHours(it) },
-                    label = { Text("RSS polling interval (hours)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrect = false),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = pushServerUrl,
-                    onValueChange = { settingsViewModel.updatePushServerUrl(it) },
-                    label = { Text("Push server URL - NOT ACTIVE YET") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    supportingText = {
-                        Text(
-                            "TODO: RSS push. Nothing uses this yet - setting it has no " +
-                                "effect. Download-complete notifications do not need it."
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(autoCorrect = false)
-                )
+                // iOS schedules background checks itself and ignores this
+                if (PushRegistration.platform == "android") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = rssPollingIntervalHours,
+                        onValueChange = { settingsViewModel.updateRssPollingIntervalHours(it) },
+                        label = { Text("RSS polling interval (hours)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrect = false),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 // The push token the server needs: APNs on iOS, Firebase on
                 // Android. Hidden until the platform hands one over.
@@ -177,7 +163,7 @@ fun SettingsScreen(navController: NavController, settingsViewModel: SettingsView
                         readOnly = true,
                         label = { Text(if (pushError != null) "Device token (unavailable)" else "Device token") },
                         supportingText = {
-                            Text(pushError ?: "Copy this into the push server's config.")
+                            Text(pushError ?: "Add this to the push server's device list. It changes if the app is reinstalled.")
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -191,7 +177,8 @@ fun SettingsScreen(navController: NavController, settingsViewModel: SettingsView
                                 Text(
                                     "Turns off the 60-second background check, which saves " +
                                         "battery. Only turn on once the token above is on your " +
-                                        "push server, or download notifications stop.",
+                                        "push server. If the token changes, the check turns " +
+                                        "back on by itself.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }

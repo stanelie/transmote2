@@ -16,6 +16,7 @@ class PushMessagingService : FirebaseMessagingService() {
         // Firebase rotates tokens now and then; re-register the new one.
         PushRegistration.platform = "android"
         PushRegistration.onToken(token)
+        PushTokenGuard.check(applicationContext, token)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {

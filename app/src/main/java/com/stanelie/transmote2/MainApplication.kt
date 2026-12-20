@@ -26,12 +26,11 @@ class MainApplication : Application() {
     private fun fetchPushToken() {
         PushRegistration.platform = "android"
         FirebaseMessaging.getInstance().token
-            .addOnSuccessListener { PushRegistration.onToken(it) }
+            .addOnSuccessListener {
+                PushRegistration.onToken(it)
+                PushTokenGuard.check(this, it)
+            }
             .addOnFailureListener { PushRegistration.onError(it.message ?: "Firebase unavailable") }
-        CoroutineScope(Dispatchers.IO).launch {
-            val settings = PreferencesDataStore().settingsFlow.first()
-            PushRegistration.registerIfPossible(settings.pushServerUrl, settings.rssFeedUrl)
-        }
     }
 
     private fun scheduleRssWorkFromSettings() {

@@ -37,9 +37,6 @@ class SettingsViewModel(
     private val _webDownloadUrl = MutableStateFlow("")
     val webDownloadUrl: StateFlow<String> = _webDownloadUrl.asStateFlow()
 
-    private val _pushServerUrl = MutableStateFlow("")
-    val pushServerUrl: StateFlow<String> = _pushServerUrl.asStateFlow()
-
     private val _serverPush = MutableStateFlow(false)
     val serverPush: StateFlow<Boolean> = _serverPush.asStateFlow()
 
@@ -62,7 +59,6 @@ class SettingsViewModel(
                 _rssFeedUrl.value = it.rssFeedUrl
                 _webDownloadUrl.value = it.webDownloadUrl
                 _rssPollingIntervalHours.value = it.rssPollingIntervalHours.toString()
-                _pushServerUrl.value = it.pushServerUrl
                 _serverPush.value = it.serverPush
             }
         }
@@ -77,7 +73,6 @@ class SettingsViewModel(
     fun updateRssFeedUrl(url: String) { _rssFeedUrl.value = url }
     fun updateWebDownloadUrl(url: String) { _webDownloadUrl.value = url }
     fun updateRssPollingIntervalHours(hours: String) { _rssPollingIntervalHours.value = hours }
-    fun updatePushServerUrl(url: String) { _pushServerUrl.value = url }
     fun updateServerPush(on: Boolean) { _serverPush.value = on }
 
     fun saveSettings() {
@@ -93,12 +88,9 @@ class SettingsViewModel(
                 rssFeedUrl = _rssFeedUrl.value,
                 webDownloadUrl = _webDownloadUrl.value,
                 rssPollingIntervalHours = intervalHours,
-                pushServerUrl = _pushServerUrl.value,
-                serverPush = _serverPush.value
+                serverPush = _serverPush.value,
+                serverPushToken = if (_serverPush.value) PushRegistration.token.value ?: "" else ""
             )
-            // The server polls the feed, so it must learn the URL whenever
-            // it changes here - that is the whole reason registration exists.
-            PushRegistration.registerIfPossible(_pushServerUrl.value, _rssFeedUrl.value)
             BackgroundPolling.schedule(intervalHours)
             BackgroundPolling.setServerPush(_serverPush.value)
         }
