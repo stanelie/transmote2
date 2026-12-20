@@ -123,7 +123,7 @@ def post(host, auth, topic, token, body_json, push_type="alert", priority="10"):
     return out[-1].strip(), out[0].strip()
 
 
-def send(title, body, screen=None, silent=False):
+def send(title, body, screen=None, silent=False, thread="transmote"):
     apns, tokens = load()
     configured = apns.get("environment", "development")
     host = HOSTS[configured]
@@ -141,7 +141,7 @@ def send(title, body, screen=None, silent=False):
         push_type, priority = "background", "5"
     else:
         payload = {"aps": {"alert": {"title": title, "body": body},
-                           "sound": "default", "thread-id": "transmote"}}
+                           "sound": "default", "thread-id": thread}}
         push_type, priority = "alert", "10"
     if screen:
         payload["screen"] = screen
@@ -183,7 +183,10 @@ if __name__ == "__main__":
     ap.add_argument("--silent", action="store_true",
                     help="wake the app to check for itself, showing nothing; "
                          "run this on a timer instead of polling the feed here")
+    ap.add_argument("--thread", default="transmote",
+                    help="iOS groups notifications by this; give a different kind "
+                         "of message (e.g. media-sorter failures) its own group")
     a = ap.parse_args()
     if not a.silent and not (a.title and a.body):
         ap.error("--title and --body are required unless --silent")
-    sys.exit(send(a.title, a.body, a.screen, a.silent))
+    sys.exit(send(a.title, a.body, a.screen, a.silent, a.thread))
