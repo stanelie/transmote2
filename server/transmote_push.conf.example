@@ -12,6 +12,14 @@ topic    = ca.exmachina.transmote2
 ; BadDeviceToken.
 environment = development
 
+[fcm]
+; Android devices. Firebase console > Project settings > Service accounts >
+;   Generate new private key, which downloads a JSON file. Keep it on this
+;   server only (chmod 600, owned by the user Transmission runs as); it can
+;   send to every installed copy of the app, so never commit it.
+; Leave this section out if no Android device is registered.
+service_account = /opt/transmote/firebase-service-account.json
+
 [device]
 ; From Transmote's Settings screen, under "Push notifications". One token per
 ; device, separated by whitespace or newlines - every device gets every push.

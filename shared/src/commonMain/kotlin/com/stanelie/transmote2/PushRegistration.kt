@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Holds this device's APNs token and registers it with the push server.
+ * Holds this device's push token (APNs on iOS, Firebase on Android) and
+ * registers it with the push server.
  *
  * Registration carries the RSS feed URL as well as the token. The server
  * polls that feed, but the URL is owned by this app and the user can change
@@ -29,11 +30,14 @@ object PushRegistration {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** Sent with the token so the server knows which service to push through. */
+    var platform = "ios"
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var lastRegistered: Pair<String, String>? = null
 
     fun onToken(token: String) {
-        Logger.d("PushRegistration", "APNs device token: $token")
+        Logger.d("PushRegistration", "$platform push token: $token")
         _token.value = token
         _error.value = null
         pending?.let { (url, feed) -> registerIfPossible(url, feed) }
@@ -55,7 +59,7 @@ object PushRegistration {
                 val response: HttpResponse = client.post("$base/register") {
                     contentType(ContentType.Application.Json)
                     setBody(
-                        """{"token":"$deviceToken","rssFeedUrl":"$rssFeedUrl","platform":"ios"}"""
+                        """{"token":"$deviceToken","rssFeedUrl":"$rssFeedUrl","platform":"$platform"}"""
                     )
                 }
                 if (response.status.isSuccess()) {
@@ -71,7 +75,7 @@ object PushRegistration {
     }
 
     fun onError(message: String) {
-        Logger.e("PushRegistration", "APNs registration failed: $message")
+        Logger.e("PushRegistration", "push registration failed: $message")
         _error.value = message
     }
 }

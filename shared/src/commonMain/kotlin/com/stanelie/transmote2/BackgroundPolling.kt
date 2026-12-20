@@ -19,4 +19,15 @@ object BackgroundPolling {
     fun schedule(intervalHours: Int) {
         scheduler?.invoke(intervalHours)
     }
+
+    /** Android: stop or restart the 60-second download monitor. No-op on iOS. */
+    private var serverPushHandler: ((Boolean) -> Unit)? = null
+
+    fun registerServerPush(handler: (Boolean) -> Unit) {
+        serverPushHandler = handler
+    }
+
+    fun setServerPush(on: Boolean) {
+        serverPushHandler?.invoke(on)
+    }
 }

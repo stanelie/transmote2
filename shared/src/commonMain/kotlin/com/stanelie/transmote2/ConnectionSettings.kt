@@ -15,5 +15,11 @@ data class ConnectionSettings(
      * Treat it as a capability URL - the app registers its APNs token and
      * current RSS feed URL there, so the secret lives in the path.
      */
-    val pushServerUrl: String = ""
+    val pushServerUrl: String = "",
+    /**
+     * Android: download-complete notifications arrive as pushes from the
+     * user's server, so the 60-second background check is switched off.
+     * Only right when this device's token is in the server's device list.
+     */
+    val serverPush: Boolean = false
 )

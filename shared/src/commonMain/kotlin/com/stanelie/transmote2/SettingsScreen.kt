@@ -163,8 +163,8 @@ fun SettingsScreen(navController: NavController, settingsViewModel: SettingsView
                     keyboardOptions = KeyboardOptions(autoCorrect = false)
                 )
 
-                // iOS only: the APNs token the push server needs. Android
-                // never registers for APNs, so this stays hidden there.
+                // The push token the server needs: APNs on iOS, Firebase on
+                // Android. Hidden until the platform hands one over.
                 val pushToken by PushRegistration.token.collectAsState()
                 val pushError by PushRegistration.error.collectAsState()
                 if (pushToken != null || pushError != null) {
@@ -181,6 +181,27 @@ fun SettingsScreen(navController: NavController, settingsViewModel: SettingsView
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    // iOS has no background polling to turn off, only Android does
+                    if (PushRegistration.platform == "android" && pushToken != null) {
+                        val serverPush by settingsViewModel.serverPush.collectAsState()
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Notifications come from my server")
+                                Text(
+                                    "Turns off the 60-second background check, which saves " +
+                                        "battery. Only turn on once the token above is on your " +
+                                        "push server, or download notifications stop.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = serverPush,
+                                onCheckedChange = { settingsViewModel.updateServerPush(it) }
+                            )
+                        }
+                    }
                 }
             }
             Spacer(modifier = Modifier.windowInsetsPadding(WindowInsets.ime))

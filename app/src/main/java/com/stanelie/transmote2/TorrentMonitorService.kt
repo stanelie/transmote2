@@ -40,6 +40,21 @@ class TorrentMonitorService : Service() {
                 context.startService(intent)
             }
         }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, TorrentMonitorService::class.java))
+        }
+
+        /** Run the monitor unless the server pushes download notifications. */
+        suspend fun startUnlessServerPush(context: Context) {
+            val settings = PreferencesDataStore().settingsFlow.first()
+            if (settings.serverPush) {
+                Log.d(TAG, "server push is on: not starting the 60-second monitor")
+                stop(context)
+            } else {
+                start(context)
+            }
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -15,6 +15,8 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_NAME = "Torrent Completions"
         const val RSS_CHANNEL_ID = "rss_feed_channel"
         const val RSS_CHANNEL_NAME = "RSS Feed Updates"
+        const val SORTER_CHANNEL_ID = "media_sorter_channel"
+        const val SORTER_CHANNEL_NAME = "Not identified"
         const val RSS_NOTIFICATION_ID = -100 // Fixed ID for the single-item or summary RSS notification
         const val RSS_GROUP_KEY = "com.stanelie.transmote2.RSS_GROUP"
 
@@ -45,6 +47,15 @@ class NotificationHelper(private val context: Context) {
                 description = "Notifications for new items in the RSS feed"
             }
             notificationManager.createNotificationChannel(rssChannel)
+
+            val sorterChannel = NotificationChannel(
+                SORTER_CHANNEL_ID,
+                SORTER_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Downloads the server could not identify for the media library"
+            }
+            notificationManager.createNotificationChannel(sorterChannel)
         }
     }
 
@@ -57,6 +68,34 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
 
         notificationManager.notify(torrentId, builder.build())
+    }
+
+    /**
+     * A notification pushed by the server through Firebase. [kind] is the
+     * sender's thread ("transmote", "media-sorter") and picks the channel, so
+     * each kind can be silenced on its own in Android's settings.
+     */
+    fun showPushNotification(title: String, body: String, kind: String, screen: String?) {
+        val channel = when {
+            kind == "media-sorter" -> SORTER_CHANNEL_ID
+            screen == "rss" -> RSS_CHANNEL_ID
+            else -> CHANNEL_ID
+        }
+        val intent = Intent(context, MainActivity::class.java).apply {
+            if (screen == "rss") action = ACTION_SHOW_RSS
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        val tap = PendingIntent.getActivity(context, channel.hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val builder = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+        notificationManager.notify((title + body).hashCode(), builder.build())
     }
 
     /**

@@ -38,9 +38,12 @@ xcuserdata/
 
 # push server secrets / local state (never commit: public repo)
 server/transmote_push.conf
+server/firebase-service-account.json
 server/rss_seen.txt
 server/.apns_jwt
 server/devices.json
 
 # release tooling: key ids are not secrets, but they are per-account
 tools/release.conf
+server/.fcm_token
+server/.fcm_key.*.pem

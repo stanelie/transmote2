@@ -40,6 +40,7 @@ class PreferencesDataStore(
         val WEB_DOWNLOAD_URL = stringPreferencesKey("web_download_url")
         val RSS_POLLING_INTERVAL_HOURS = intPreferencesKey("rss_polling_interval_hours")
         val PUSH_SERVER_URL = stringPreferencesKey("push_server_url")
+        val SERVER_PUSH = booleanPreferencesKey("server_push")
     }
 
     val settingsFlow: Flow<ConnectionSettings> = dataStore.data
@@ -54,7 +55,8 @@ class PreferencesDataStore(
                 rssFeedUrl = preferences[PreferencesKeys.RSS_FEED_URL] ?: "",
                 webDownloadUrl = preferences[PreferencesKeys.WEB_DOWNLOAD_URL] ?: "",
                 rssPollingIntervalHours = preferences[PreferencesKeys.RSS_POLLING_INTERVAL_HOURS] ?: 6,
-                pushServerUrl = preferences[PreferencesKeys.PUSH_SERVER_URL] ?: ""
+                pushServerUrl = preferences[PreferencesKeys.PUSH_SERVER_URL] ?: "",
+                serverPush = preferences[PreferencesKeys.SERVER_PUSH] ?: false
             )
         }
 
@@ -68,7 +70,8 @@ class PreferencesDataStore(
         rssFeedUrl: String,
         webDownloadUrl: String,
         rssPollingIntervalHours: Int,
-        pushServerUrl: String
+        pushServerUrl: String,
+        serverPush: Boolean
     ) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SERVER_ADDRESS] = serverAddress
@@ -81,6 +84,7 @@ class PreferencesDataStore(
             preferences[PreferencesKeys.WEB_DOWNLOAD_URL] = webDownloadUrl
             preferences[PreferencesKeys.RSS_POLLING_INTERVAL_HOURS] = rssPollingIntervalHours
             preferences[PreferencesKeys.PUSH_SERVER_URL] = pushServerUrl
+            preferences[PreferencesKeys.SERVER_PUSH] = serverPush
         }
     }
 }

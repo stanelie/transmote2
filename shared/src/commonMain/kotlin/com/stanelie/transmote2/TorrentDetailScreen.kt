@@ -259,10 +259,12 @@ fun TorrentDetailScreen(navController: NavController, torrentDetailViewModel: To
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { torrentDetailViewModel.setPriorityForSelectedFiles(-1) }) { Text("Unwanted") }
-                        TextButton(onClick = { torrentDetailViewModel.setPriorityForSelectedFiles(0) }) { Text("Normal") }
-                        TextButton(onClick = { torrentDetailViewModel.setPriorityForSelectedFiles(1) }) { Text("High") }
-                        TextButton(onClick = {
+                        // Five buttons share a phone's width: one line each, slimmer padding
+                        val pad = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                        TextButton(onClick = { torrentDetailViewModel.setPriorityForSelectedFiles(-1) }, contentPadding = pad) { Text("Unwanted", maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { torrentDetailViewModel.setPriorityForSelectedFiles(0) }, contentPadding = pad) { Text("Normal", maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { torrentDetailViewModel.setPriorityForSelectedFiles(1) }, contentPadding = pad) { Text("High", maxLines = 1, softWrap = false) }
+                        TextButton(contentPadding = pad, onClick = {
                             val sortedIndices = selectedFileIndices.sorted()
                             val fileNames = sortedIndices.map { torrentFiles[it].name.split("/").last() }
                             val segs = computeRenameSegments(fileNames)
@@ -271,7 +273,7 @@ fun TorrentDetailScreen(navController: NavController, torrentDetailViewModel: To
                             renameTemplate = tmpl
                             renameTemplateOriginal = tmpl
                             showBatchRenameDialog = true
-                        }) { Text("Rename") }
+                        }) { Text("Rename", maxLines = 1, softWrap = false) }
                         // Download button is only enabled when exactly one file is selected
                         TextButton(
                             onClick = {
@@ -285,9 +287,10 @@ fun TorrentDetailScreen(navController: NavController, torrentDetailViewModel: To
                                     }
                                 }
                             },
-                            enabled = selectedFileIndices.size == 1
+                            enabled = selectedFileIndices.size == 1,
+                            contentPadding = pad
                         ) {
-                            Text("Download file")
+                            Text("Download", maxLines = 1, softWrap = false)
                         }
                     }
                 }

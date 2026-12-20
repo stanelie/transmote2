@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-Send an APNs push to the Transmote iOS app.
+Send a push to the Transmote app: APNs for iPhone, Firebase (FCM) for Android.
 
-Talks to Apple directly: a JWT signed with the .p8 auth key, over HTTP/2.
-No third-party push service, and no pip dependencies - only the Python
-standard library plus the openssl and curl binaries, which any server
-running Transmission already has.
+Talks to Apple and Google directly: for Apple a JWT signed with the .p8 auth
+key over HTTP/2, for Google an OAuth token from a service-account key. No pip
+dependencies - only the Python standard library plus the openssl and curl
+binaries, which any server running Transmission already has.
+
+One device list holds both kinds of token: an APNs token is always 64 hex
+characters and an FCM token never is, so each goes to the right service.
+Either service may be left unconfigured if no device of that kind exists.
 
 Config: transmote_push.conf beside this script (see the .example).
 Device tokens come from devices.json, written by register_server.py, and
@@ -29,6 +33,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONF = os.path.join(HERE, "transmote_push.conf")
 DEVICES = os.path.join(HERE, "devices.json")
 JWT_CACHE = os.path.join(HERE, ".apns_jwt")
+FCM_TOKEN_CACHE = os.path.join(HERE, ".fcm_token")
+FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 
 HOSTS = {
     "development": "https://api.sandbox.push.apple.com",
@@ -89,12 +95,85 @@ def make_jwt(apns):
     return token
 
 
+def is_apns_token(token):
+    return len(token) == 64 and all(c in "0123456789abcdefABCDEF" for c in token)
+
+
+def fcm_access_token(sa_path):
+    """OAuth access token for FCM HTTP v1, from the service-account JSON.
+
+    Google wants a JWT signed RS256 with the account's private key, traded at
+    its token endpoint for an access token that lasts an hour. Cached on disk
+    for 50 minutes so a burst of pushes signs once.
+    """
+    if os.path.exists(FCM_TOKEN_CACHE) and time.time() - os.path.getmtime(FCM_TOKEN_CACHE) < 3000:
+        with open(FCM_TOKEN_CACHE) as fh:
+            cached = fh.read().strip()
+        if cached:
+            return cached
+    with open(sa_path) as fh:
+        sa = json.load(fh)
+    now = int(time.time())
+    header = b64url(json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    claims = b64url(json.dumps({"iss": sa["client_email"], "scope": FCM_SCOPE,
+                                "aud": sa["token_uri"], "iat": now, "exp": now + 3600},
+                               separators=(",", ":")).encode())
+    signing_input = f"{header}.{claims}".encode()
+    # openssl reads the key from a file: a private 0600 temp file, removed at once
+    key_path = os.path.join(HERE, f".fcm_key.{os.getpid()}.pem")
+    fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(sa["private_key"])
+        proc = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path],
+                              input=signing_input, capture_output=True)
+    finally:
+        os.remove(key_path)
+    if proc.returncode != 0:
+        sys.exit(f"openssl could not sign with the Firebase key: {proc.stderr.decode().strip()}")
+    assertion = f"{header}.{claims}.{b64url(proc.stdout)}"   # RS256 is already raw, no DER
+    out = subprocess.run(
+        ["curl", "-sS", "--max-time", "20", "-X", "POST", sa["token_uri"],
+         "--data-urlencode", "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer",
+         "--data-urlencode", f"assertion={assertion}"],
+        capture_output=True, text=True)
+    try:
+        token = json.loads(out.stdout)["access_token"]
+    except (ValueError, KeyError):
+        sys.exit(f"Firebase token request failed: {out.stdout.strip() or out.stderr.strip()}")
+    fd = os.open(FCM_TOKEN_CACHE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(token)
+    return token
+
+
+def fcm_send(sa_path, project, token, title, body, screen, silent, thread):
+    """One FCM HTTP v1 message. Data-only at high priority, so the app itself
+    builds the notification on the channel matching `thread` (completions,
+    RSS, media-sorter) even when it is not running."""
+    data = {"kind": "wake" if silent else thread}
+    if not silent:
+        data.update(title=title, body=body)
+    if screen:
+        data["screen"] = screen
+    message = {"message": {"token": token, "data": data,
+                           "android": {"priority": "normal" if silent else "high"}}}
+    out = subprocess.run(
+        ["curl", "-sS", "--max-time", "20", "-w", "\n%{http_code}",
+         "-H", f"Authorization: Bearer {fcm_access_token(sa_path)}",
+         "-H", "Content-Type: application/json",
+         "--data-binary", json.dumps(message, separators=(",", ":")),
+         f"https://fcm.googleapis.com/v1/projects/{project}/messages:send"],
+        capture_output=True, text=True)
+    detail, _, code = out.stdout.rpartition("\n")
+    return code.strip(), detail.strip()
+
+
 def load():
     if not os.path.exists(CONF):
         sys.exit(f"missing config: {CONF}")
     cp = configparser.ConfigParser()
     cp.read(CONF)
-    apns = cp["apns"]
 
     tokens = []
     if os.path.exists(DEVICES):
@@ -104,7 +183,7 @@ def load():
         tokens = [t.strip() for t in cp["device"]["tokens"].split() if t.strip()]
     if not tokens:
         sys.exit("no device tokens: register from the app, or set [device] tokens")
-    return apns, tokens
+    return cp, tokens
 
 
 def post(host, auth, topic, token, body_json, push_type="alert", priority="10"):
@@ -124,7 +203,32 @@ def post(host, auth, topic, token, body_json, push_type="alert", priority="10"):
 
 
 def send(title, body, screen=None, silent=False, thread="transmote"):
-    apns, tokens = load()
+    cp, tokens = load()
+    failures = 0
+
+    android = [t for t in tokens if not is_apns_token(t)]
+    if android:
+        if not cp.has_option("fcm", "service_account"):
+            print(f"FAILED {len(android)} Android token(s): no [fcm] service_account in the conf",
+                  file=sys.stderr)
+            failures += len(android)
+        else:
+            sa_path = cp["fcm"]["service_account"]
+            with open(sa_path) as fh:
+                project = json.load(fh)["project_id"]
+            for token in android:
+                code, detail = fcm_send(sa_path, project, token, title, body, screen, silent, thread)
+                if code == "200":
+                    print(f"{'woke' if silent else 'sent to'} {token[:12]}... (Android)")
+                else:
+                    failures += 1
+                    # 404 UNREGISTERED: app uninstalled or token rotated
+                    print(f"FAILED {token[:12]}... HTTP {code} {detail}", file=sys.stderr)
+
+    tokens = [t for t in tokens if is_apns_token(t)]
+    if not tokens:
+        return 1 if failures else 0
+    apns = cp["apns"]
     configured = apns.get("environment", "development")
     host = HOSTS[configured]
     other = HOSTS["production" if configured == "development" else "development"]
@@ -147,7 +251,6 @@ def send(title, body, screen=None, silent=False, thread="transmote"):
         payload["screen"] = screen
     body_json = json.dumps(payload, separators=(",", ":"))
 
-    failures = 0
     for token in tokens:
         code, detail = post(host, auth, apns["topic"], token, body_json,
                             push_type, priority)
