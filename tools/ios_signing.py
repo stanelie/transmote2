@@ -86,8 +86,13 @@ def main():
     run("openssl", "x509", "-inform", "DER", "-in", cer, "-out", pem)
     password = secrets.token_urlsafe(24)
     p12 = os.path.join(args.out, "dist.p12")
-    # -legacy: macOS's `security import` can't read OpenSSL 3's default p12 ciphers.
-    run("openssl", "pkcs12", "-export", "-legacy", "-inkey", key, "-in", pem,
+    # macOS's `security import` can't read OpenSSL 3's default p12 ciphers, so
+    # OpenSSL 3 (e.g. Homebrew's) needs -legacy. macOS's own /usr/bin/openssl
+    # is LibreSSL, which has no -legacy flag and already writes the old ciphers.
+    version = subprocess.run(["openssl", "version"], check=True,
+                             capture_output=True, text=True).stdout
+    legacy = [] if version.startswith("LibreSSL") else ["-legacy"]
+    run("openssl", "pkcs12", "-export", *legacy, "-inkey", key, "-in", pem,
         "-out", p12, "-passout", f"pass:{password}")
     with open(os.path.join(args.out, "dist.p12.pass"), "w") as f:
         f.write(password)
