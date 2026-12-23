@@ -47,10 +47,12 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+      # ARCHS=arm64: a generic simulator build also asks for x86_64, which the
+      # shared module doesn't build (Compose publishes no iosX64 artifacts).
       - name: Build for the simulator, unsigned
         run: |
           xcodebuild -version
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            build CODE_SIGNING_ALLOWED=NO | tail -40
+            build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO | tail -40
           exit ${PIPESTATUS[0]}
