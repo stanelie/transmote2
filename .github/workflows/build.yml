@@ -33,3 +33,24 @@ jobs:
             app/build/reports/
             shared/build/reports/
           retention-days: 7
+
+  # Unsigned simulator build: catches Swift and Kotlin/Native breakage before
+  # merge. Free because the repo is public (macOS minutes cost ~$0.062 each on
+  # a private repo; drop this job if it ever goes private).
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build for the simulator, unsigned
+        run: |
+          xcodebuild -version
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            build CODE_SIGNING_ALLOWED=NO | tail -40
+          exit ${PIPESTATUS[0]}

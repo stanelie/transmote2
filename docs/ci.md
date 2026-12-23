@@ -19,7 +19,16 @@ the Mac.
      minor version; nothing else needs bumping.
    - **android**: builds, checks the version and signing certificate, and
      publishes GitHub release `v<version>` with `Transmote-<version>.apk`.
-4. Obtainium on the phone sees the new release and offers the update.
+   - **ios** (macOS runner): archives with CI's own distribution certificate,
+     uploads to App Store Connect, waits for Apple to process build N, then
+     hands it to the TestFlight group (`tools/asc.py`). Internal testers only;
+     nothing goes to App Store review.
+4. Obtainium on the phone sees the new release and offers the update;
+   TestFlight does the same on the iPhone.
+
+The branch build also compiles the iOS app for the simulator, unsigned, on a
+macOS runner. That's free only because the repo is public; on a private repo
+macOS minutes cost about $0.062 each, so drop that job if it ever goes private.
 
 Pushes that only touch `*.md`, `docs/` or `server/` don't make a release.
 **Release** can also be run by hand from the Actions tab.
@@ -34,6 +43,38 @@ on any other branch (even one edited to ask for them) gets nothing.
 |---|---|
 | `DEBUG_KEYSTORE_B64` | base64 of the Mac's `~/.android/debug.keystore` |
 | `GOOGLE_SERVICES_JSON_B64` | base64 of the real `app/google-services.json` (Firebase push) |
+| `ASC_KEY_P8` | the App Store Connect API key `AuthKey_<ASC_KEY_ID>.p8`, as text |
+| `IOS_DIST_P12_B64` | base64 of CI's Apple Distribution certificate + private key |
+| `IOS_DIST_P12_PASSWORD` | that .p12's password |
+| `IOS_PROFILE_B64` | base64 of the App Store provisioning profile "Transmote CI App Store" |
+
+And environment **variables** (not secret; the IDs are in
+`tools/release.conf.example` too): `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+`ASC_APP_ID`, `ASC_GROUP_ID`, `IOS_PROFILE_NAME`.
+
+The API key must have the **Admin** role: lower roles can't create
+certificates or profiles, and can't sign a distribution build.
+
+### iOS signing
+
+The Mac signs with Xcode's automatic, Apple-managed certificate, which can't
+be exported, and automatic signing on a fresh CI runner would mint a new
+development certificate every run. So CI has its own Apple Distribution
+certificate and App Store profile, made through the API without a Mac:
+
+```bash
+python3 -I tools/ios_signing.py --out ~/transmote-ios-signing
+```
+
+(with `ASC_KEY_ID`/`ASC_ISSUER_ID` set and the .p8 in
+`~/.appstoreconnect/private_keys/`). Then store its four outputs as the
+secrets and the variable above. Both expire after a year: the Release run
+fails at signing, and rerunning the script replaces them. Revoking the
+certificate in the developer portal affects only CI.
+
+The committed entitlement says `aps-environment = development` for Xcode's
+debug builds. The release job switches it to `production` before archiving,
+since that's the only value an App Store profile allows.
 
 Every Transmote APK so far was built on the Mac with its debug key (SHA-1
 `D3:50:C7:49:EE:1C:C8:B6:36:BB:48:25:FF:AC:D1:5D:45:20:DC:F0`). CI signs with
