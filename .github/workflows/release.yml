@@ -95,10 +95,13 @@ jobs:
             --notes "$(git log -1 --pretty=%B)" \
             --target "$GITHUB_SHA"
 
+  # Intel, not arm64 (macos-26): in Dec 2026 arm64 macOS jobs were often
+  # cancelled with no runner (GitHub capacity); see build.yml. Same Xcode 26.6.
+  # 90 minutes: Intel builds are slower and the TestFlight wait alone can take 40.
   ios:
     needs: version
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     environment: release
     env:
       VERSION_CODE: ${{ needs.version.outputs.code }}
