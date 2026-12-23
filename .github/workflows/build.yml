@@ -37,9 +37,14 @@ jobs:
   # Unsigned simulator build: catches Swift and Kotlin/Native breakage before
   # merge. Free because the repo is public (macOS minutes cost ~$0.062 each on
   # a private repo; drop this job if it ever goes private).
+  # macos-15, not macos-26: in Dec 2026 macos-26 arm64 jobs were often
+  # cancelled with no runner (GitHub capacity). Xcode 26 is installed there,
+  # just not the default.
   ios:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
