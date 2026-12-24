@@ -94,3 +94,112 @@ jobs:
             --title "v$VERSION_NAME" \
             --notes "$(git log -1 --pretty=%B)" \
             --target "$GITHUB_SHA"
+
+  # Intel, not arm64 (macos-26): in Dec 2026 arm64 macOS jobs were often
+  # cancelled with no runner (GitHub capacity); see build.yml. Same Xcode 26.6.
+  # 90 minutes: Intel builds are slower and the TestFlight wait alone can take 40.
+  ios:
+    needs: version
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    environment: release
+    env:
+      VERSION_CODE: ${{ needs.version.outputs.code }}
+      VERSION_NAME: ${{ needs.version.outputs.name }}
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+      ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+      ASC_GROUP_ID: ${{ vars.ASC_GROUP_ID }}
+      TEAM_ID: TTT8628BZJ
+      PROFILE_NAME: ${{ vars.IOS_PROFILE_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      # CI signs manually with its own distribution certificate and profile
+      # (made by tools/ios_signing.py). The Mac's automatic signing would make
+      # a new development certificate on every fresh runner.
+      - name: Install signing material
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          IOS_DIST_P12_B64: ${{ secrets.IOS_DIST_P12_B64 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          IOS_PROFILE_B64: ${{ secrets.IOS_PROFILE_B64 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+
+          kc="$RUNNER_TEMP/signing.keychain-db"; kcpass=$(uuidgen)
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          echo "$IOS_DIST_P12_B64" | base64 -d > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -k "$kc" -P "$IOS_DIST_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$kc"
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$IOS_PROFILE_B64" | base64 -d > "$RUNNER_TEMP/profile.mobileprovision"
+          uuid=$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" | plutil -extract UUID raw -)
+          cp "$RUNNER_TEMP/profile.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$uuid.mobileprovision
+          echo "profile $PROFILE_NAME = $uuid"
+
+      - name: Set version, production push entitlement and export options
+        run: |
+          python3 -I tools/setplist.py iosApp/iosApp/Info.plist CFBundleShortVersionString "$VERSION_NAME"
+          python3 -I tools/setplist.py iosApp/iosApp/Info.plist CFBundleVersion "$VERSION_CODE"
+          # The committed entitlement says development (what Xcode wants for
+          # debug builds); an App Store profile only matches production.
+          plutil -replace aps-environment -string production iosApp/iosApp/iosApp.entitlements
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict>
+              <key>ca.exmachina.transmote2</key><string>$PROFILE_NAME</string>
+            </dict>
+            <key>uploadSymbols</key><true/>
+            <key>destination</key><string>export</string>
+          </dict></plist>
+          PLIST
+          plutil -lint "$RUNNER_TEMP/ExportOptions.plist" iosApp/iosApp/Info.plist iosApp/iosApp/iosApp.entitlements
+
+      - name: Archive
+        run: |
+          xcodebuild -version
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Transmote.xcarchive" archive \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=$TEAM_ID \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" | tail -60
+          exit ${PIPESTATUS[0]}
+
+      - name: Export
+        run: |
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Transmote.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export"
+          ls -la "$RUNNER_TEMP/export"
+
+      - name: Upload to App Store Connect
+        run: |
+          # altool exits 0 even when the upload fails; the log is the signal.
+          xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/export/Transmote.ipa" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee upload.log
+          grep -q "UPLOAD SUCCEEDED" upload.log || { echo "upload failed"; exit 1; }
+
+      - name: Wait for processing and hand to TestFlight testers
+        run: |
+          python3 -I tools/asc.py wait-for-build --build "$VERSION_CODE"
+          python3 -I tools/asc.py attach --build "$VERSION_CODE"
