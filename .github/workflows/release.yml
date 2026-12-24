@@ -1,0 +1,96 @@
+# Every push to master (which only happens by merging a PR) becomes:
+#   - a GitHub Release with a signed APK, which Obtainium picks up
+#   - a TestFlight build handed to the internal testers group
+#
+# Signing material lives only in the "release" environment, whose deployment
+# policy allows master and nothing else. See docs/ci.md.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**', 'server/**']
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.v.outputs.code }}
+      name: ${{ steps.v.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the commit count needs the whole history
+      # Build number = commits on master, so it only goes up, and both stores
+      # see the same one. The marketing version is the versionName in
+      # app/build.gradle.kts plus that build number.
+      - id: v
+        run: |
+          n=$(git rev-list --count HEAD)
+          base=$(sed -n 's/.*?: "\([0-9.]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$base" ] || { echo "no versionName found in app/build.gradle.kts"; exit 1; }
+          echo "code=$n" >> "$GITHUB_OUTPUT"
+          echo "name=$base.$n" >> "$GITHUB_OUTPUT"
+          echo "release $base.$n (build $n)"
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION_CODE: ${{ needs.version.outputs.code }}
+      VERSION_NAME: ${{ needs.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Releases have always been debug-signed on the Mac. Signing with that
+      # same keystore keeps every installed copy upgradable in place.
+      - name: Install signing keystore and Firebase config
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          ks="$RUNNER_TEMP/signing.keystore"
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$ks"
+          echo "DEBUG_KEYSTORE=$ks" >> "$GITHUB_ENV"
+          echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          grep -q '"package_name": *"com.stanelie.transmote2"' app/google-services.json \
+            || { echo "google-services.json has no client for com.stanelie.transmote2"; exit 1; }
+
+      - name: Build
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+
+      - name: Check version and signature
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "$bt/aapt2" dump badging "$apk" | head -1 | tee badging.txt
+          grep -q "versionCode='$VERSION_CODE'" badging.txt || { echo "APK is not build $VERSION_CODE"; exit 1; }
+          certs=$("$bt/apksigner" verify --print-certs "$apk")
+          echo "$certs" | grep -i 'SHA-1'
+          echo "$certs" | grep -qi 'SHA-1 digest: d350c749ee1cc8b636bb4825ffacd15d4520dcf0' \
+            || { echo "APK is not signed with the Mac's key"; exit 1; }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="Transmote-$VERSION_NAME.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          gh release create "v$VERSION_NAME" "$apk" \
+            --title "v$VERSION_NAME" \
+            --notes "$(git log -1 --pretty=%B)" \
+            --target "$GITHUB_SHA"

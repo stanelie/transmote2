@@ -17,10 +17,22 @@ android {
         applicationId = "com.stanelie.transmote2"
         minSdk = 24
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.12"
+        // tools/release.sh bumps these by hand. CI (.github/workflows/release.yml)
+        // overrides them instead: VERSION_CODE is the commit count on master and
+        // VERSION_NAME is <this versionName>.<that count>.
+        versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 11
+        versionName = System.getenv("VERSION_NAME") ?: "1.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // CI points DEBUG_KEYSTORE at the keystore it decoded from secrets, the same
+    // one the Mac has always signed releases with (see docs/ci.md). Locally this
+    // is unset and AGP's usual debug key is used.
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("DEBUG_KEYSTORE")?.let { storeFile = file(it) }
+        }
     }
 
     buildTypes {

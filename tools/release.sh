@@ -12,6 +12,12 @@
 #
 set -euo pipefail
 
+# Superseded by GitHub Actions (.github/workflows/release.yml, docs/ci.md):
+# master only takes merged PRs now, so the bump commit and tag push below would
+# be refused, and versionCode in app/build.gradle.kts is no longer a literal
+# this script can parse. Kept for reference; remove this line to resurrect it.
+echo "tools/release.sh is superseded by CI: merge a PR into master instead (docs/ci.md)" >&2; exit 1
+
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 CONF=tools/release.conf
